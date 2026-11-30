@@ -1041,6 +1041,12 @@ def _parse_dt(s):
         return None
 
 
+def published_today() -> str:
+    """The date a list shows for an event MISP publishes now: _published_at
+    reads the publish timestamp in UTC."""
+    return datetime.now(timezone.utc).date().isoformat()
+
+
 def _published_at(event):
     """When the MISP event was last published, or None if it never was.
 
@@ -4485,15 +4491,22 @@ def _collection_source_ns(event):
     return ns
 
 
-def list_collection_sources():
-    """Return all manual collection source registry entries."""
+def list_collection_sources(strict=False):
+    """Return all manual collection source registry entries.
+
+    An empty list when MISP cannot be searched. With ``strict`` that raises
+    instead, also when the search stopped part-way, for a caller that has to
+    tell a registry it could not read from one that has no sources.
+    """
     misp = _misp()
     try:
-        events = _search_all(misp, tags=[TAG_COLLECTION_SOURCE],
+        events = _search_all(misp, strict=strict, tags=[TAG_COLLECTION_SOURCE],
                              metadata=False, pythonify=True)
         if isinstance(events, dict):
             return []
     except Exception:
+        if strict:
+            raise
         return []
     result = []
     for ev in events or []:
@@ -4997,6 +5010,34 @@ def data_collection_source_counts() -> list[dict]:
             rows.append({"source_feed": name[len(_DATA_COLLECTION_SOURCE_TAG_PREFIX):], "tag": name, "n": n})
     rows.sort(key=lambda r: r["n"], reverse=True)
     return rows
+
+
+_PRIMARY_SOURCE_TAG_PREFIX = "scraper:primary-data-collection-source:"
+_SCRAPER_HTTP_ERROR_TAG_PREFIX = "misp-scraper:HTTP="
+SCRAPER_SEEN_SOURCES_DAYS = 30
+
+
+def scraper_seen_sources(days=SCRAPER_SEEN_SOURCES_DAYS) -> list[dict]:
+    """The sites the scraper collected an article from in the last ``days`` days.
+
+    Returns ``[{"source": site, "n": events}, ...]`` sorted by site. An event the
+    scraper tagged with an HTTP error is left out, as it got no article there.
+    Raises when the scraper MISP cannot be searched in full.
+    """
+    since = (date.today() - timedelta(days=days)).isoformat()
+    # The HTTP error tag can be local, which a key with sync permission only
+    # gets when it asks for local tags.
+    events = _search_all(_scraper_misp(), strict=True, tags=[config.SCRAPER_MARKER_TAG], date_from=since,
+                         metadata=True, pythonify=True, excludeLocalTags=False)
+    counts = Counter()
+    for event in events:
+        tags = [t.name for t in event.tags]
+        if any(t.startswith(_SCRAPER_HTTP_ERROR_TAG_PREFIX) for t in tags):
+            continue
+        for t in tags:
+            if t.startswith(_PRIMARY_SOURCE_TAG_PREFIX):
+                counts[t[len(_PRIMARY_SOURCE_TAG_PREFIX):]] += 1
+    return [{"source": site, "n": n} for site, n in sorted(counts.items(), key=lambda kv: kv[0].lower())]
 
 
 def _manual_entry_event(uuid):
@@ -7264,21 +7305,52 @@ def delete_der(uuid):
 # ── Daily Threat Briefing ────────────────────────────────────────────────────
 
 
+_FEED_ENDINGS = (".xml", ".rss", ".atom", ".json", "/feed", "/rss")
+
+
+def _is_feed(url: str) -> bool:
+    """Whether a link is a feed rather than an article."""
+    return url.lower().split("?")[0].rstrip("/").endswith(_FEED_ENDINGS)
+
+
+def _article_link(links) -> str:
+    """The last of these links that is not a feed: the scraper links the feed
+    first, then the article."""
+    articles = [v for v in links if v and not _is_feed(v)]
+    return articles[-1] if articles else ""
+
+
 def extract_source_url(event) -> str:
     """Return the article URL from a MISP scraper event's link attributes.
 
-    Scraper events carry the RSS feed URL first, then the article URL.
-    Feed-like URLs (ending .xml / .rss / .atom / .json) are skipped;
-    the last remaining link is returned.
+    Scraper events have the RSS feed URL first, then the article URL, so the
+    last link that is not a feed is the article.
     """
-    feed_suffixes = (".xml", ".rss", ".atom", ".json")
-    links = [
-        a.value
-        for a in (getattr(event, "attributes", []) or [])
-        if a.type in ("url", "link")
-        and not any((a.value or "").lower().endswith(s) for s in feed_suffixes)
-    ]
-    return links[-1] if links else ""
+    return _article_link([a.value for a in (getattr(event, "attributes", []) or []) if a.type in ("url", "link")])
+
+
+def article_link(event) -> str:
+    """The article of a scraper event, as extract_source_url finds it but from
+    its link attributes only: a url attribute can be an indicator."""
+    return _article_link([a.value for a in (getattr(event, "attributes", []) or []) if a.type == "link"])
+
+
+def source_article_urls(uuids, hints=None) -> list:
+    """The article URL of each of these source events, as article_link reads
+    it from an event, without duplicates.
+
+    Fetches the events from MISP; one that cannot be read is left out, and
+    when none can, the answer is empty rather than an error.
+    """
+    if not uuids:
+        return []
+    try:
+        events = fetch_source_events(list(uuids), dict(hints or {}), strict_source=bool(hints))
+    except Exception as exc:
+        logger.warning("Could not fetch source events for their article URLs: %s", exc)
+        return []
+    urls = [_article_link(event_link_attributes(ev)) for ev in events]
+    return [url for url in dict.fromkeys(urls) if url]
 
 
 BRIEFING_REVIEW_DRAFT = "draft"
