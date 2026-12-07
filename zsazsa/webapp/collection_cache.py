@@ -24,6 +24,7 @@ import urllib3
 from pymisp import PyMISP
 
 import config
+from core import indicators
 from core.vuln_lookup import CVE_RE
 from webapp import job_store
 from webapp.utils import scraper_enabled
@@ -104,13 +105,24 @@ def _changed_at(report) -> float:
     return stamp.timestamp() if isinstance(stamp, _dt.datetime) else 0
 
 
+def is_article(name: str, content: str) -> bool:
+    """Whether a report has the article: content that zsazsa did not write
+    itself, as it writes an AI summary or a rejection note."""
+    return bool((content or "").strip()) and not is_own_report(name) and not (name or "").startswith(REJECTION_PREFIX)
+
+
 def article_report(reports):
-    """The report with the article: the first with content that zsazsa did
-    not write itself, as it writes an AI summary or a rejection note."""
+    """The report with the article, the first one is_article() takes."""
     for report in _live(reports):
-        if _text(report) and not is_own_report(report.name) and not report.name.startswith(REJECTION_PREFIX):
+        if is_article(report.name, report.content):
             return report
     return None
+
+
+def report_indicator_count(reports) -> int:
+    """How many distinct indicators the article of an event names."""
+    article = article_report(reports)
+    return len(indicators.report_indicators(_text(article))) if article else 0
 
 
 def ai_summary(reports) -> str:
@@ -180,6 +192,15 @@ def init_db():
                 PRIMARY KEY (source_id, uuid)
             );
             CREATE INDEX IF NOT EXISTS indicators_event ON indicators(source_id, event_uuid);
+            -- The articles extracted into a MISP event: the draft on zsazsa's
+            -- MISP, and where it was pushed last, for the icon on Data collection.
+            CREATE TABLE IF NOT EXISTS extractions (
+                source_uuid TEXT PRIMARY KEY,
+                draft_uuid TEXT NOT NULL,
+                pushed_to TEXT DEFAULT '',
+                pushed_url TEXT DEFAULT '',
+                updated_at REAL
+            );
             -- Where ip.circl.lu puts an address. country is '' for one it does
             -- not know, so it is not asked again on every sweep.
             CREATE TABLE IF NOT EXISTS ip_geo (
@@ -203,6 +224,10 @@ def init_db():
             "ALTER TABLE source_status ADD COLUMN last_limit_reached INTEGER",
             "ALTER TABLE events ADD COLUMN has_ai_event_summary INTEGER DEFAULT 0",
             "ALTER TABLE events ADD COLUMN source_report_count INTEGER",
+            # NULL for a row cached before the column existed, until the next
+            # refresh of its source replaces it.
+            "ALTER TABLE events ADD COLUMN ids_attribute_count INTEGER",
+            "ALTER TABLE events ADD COLUMN report_indicator_count INTEGER",
         ]:
             try:
                 conn.execute(_col_ddl)
@@ -256,7 +281,7 @@ def cached_event_counts() -> list[dict]:
     return rows
 
 
-def get_events(source_ids: list, tag_filters: list, limit: int, exclude=()) -> list:
+def get_events(source_ids: list, tag_filters: list, limit: int | None, exclude=()) -> list:
     """Return cached events for the given source IDs, applying tag filters.
 
     Tags are stored as a JSON array per row, so the tag filter is applied in
@@ -264,7 +289,7 @@ def get_events(source_ids: list, tag_filters: list, limit: int, exclude=()) -> l
     than a pre-capped slice: capping the SQL result first would silently drop
     matching events that happen to be older than the cap. Events whose UUID is
     in ``exclude`` are skipped the same way, so they do not count towards
-    ``limit``.
+    ``limit``. A ``limit`` of None returns every match.
     """
     if not source_ids:
         return []
@@ -276,7 +301,7 @@ def get_events(source_ids: list, tag_filters: list, limit: int, exclude=()) -> l
     )
     try:
         with _db() as conn:
-            if required or exclude:
+            if required or exclude or limit is None:
                 # Filtering in Python: scan everything, stop once `limit` match.
                 rows = conn.execute(base_sql, source_ids).fetchall()
             else:
@@ -299,6 +324,8 @@ def get_events(source_ids: list, tag_filters: list, limit: int, exclude=()) -> l
             "org": r["org"],
             "orgc": r["orgc"],
             "attribute_count": r["attribute_count"],
+            "ids_attribute_count": r["ids_attribute_count"],
+            "report_indicator_count": r["report_indicator_count"],
             "object_count": r["object_count"],
             "galaxy_names": json.loads(r["galaxy_names"] or "[]"),
             "report_count": r["report_count"],
@@ -309,7 +336,7 @@ def get_events(source_ids: list, tag_filters: list, limit: int, exclude=()) -> l
             "source_id": r["source_id"],
             "fetched_at": r["fetched_at"],
         })
-        if len(result) >= limit:
+        if limit is not None and len(result) >= limit:
             break
     return result
 
@@ -359,6 +386,21 @@ def event_cves(event) -> list[str]:
     return list(dict.fromkeys(values))
 
 
+def _all_attributes(event) -> list:
+    """The attributes of an event, its objects' included."""
+    attributes = list(getattr(event, "attributes", []) or [])
+    for obj in getattr(event, "objects", []) or []:
+        attributes.extend(getattr(obj, "attributes", []) or [])
+    return attributes
+
+
+def ids_attribute_count(event) -> int:
+    """How many attributes of an event have to_ids set. MISP gives the total as
+    attribute_count, but nothing for to_ids."""
+    return sum(1 for a in _all_attributes(event)
+               if getattr(a, "to_ids", False) and not getattr(a, "deleted", False))
+
+
 def _extract_row(e, source_id: str) -> dict:
     tags = [t.name for t in getattr(e, "tags", []) or []]
     galaxies = []
@@ -388,6 +430,7 @@ def _extract_row(e, source_id: str) -> dict:
         "org": org_name,
         "orgc": orgc_name,
         "attribute_count": int(getattr(e, "attribute_count", 0) or 0),
+        "ids_attribute_count": ids_attribute_count(e),
         "object_count": len(getattr(e, "Object", []) or []),
         "galaxy_names": galaxies,
         "report_count": len(reports),
@@ -395,6 +438,7 @@ def _extract_row(e, source_id: str) -> dict:
         "has_ai_event_summary": any(n.startswith(AI_EVENT_SUMMARY_PREFIX) for n in names),
         # The reports a summary can be made from: the ones zsazsa did not write.
         "source_report_count": sum(not is_own_report(n) for n in names),
+        "report_indicator_count": report_indicator_count(reports),
         "vulnerability_ids": event_cves(e),
         "source_id": source_id,
         "indicators": _extract_indicators(e),
@@ -419,11 +463,8 @@ def indicator_ip(type_: str, value: str) -> str:
 
 def _extract_indicators(e) -> list[dict]:
     """The attributes of an event, its objects' included, that the map shows."""
-    attributes = list(getattr(e, "attributes", []) or [])
-    for obj in getattr(e, "objects", []) or []:
-        attributes.extend(getattr(obj, "attributes", []) or [])
     found, seen = [], set()
-    for a in attributes:
+    for a in _all_attributes(e):
         # The type first: PyMISP reads some values as something other than
         # text, a datetime attribute's as a datetime.
         type_ = getattr(a, "type", "")
@@ -778,16 +819,17 @@ def refresh_source(src: dict) -> dict:
                 conn.executemany(
                     """INSERT OR REPLACE INTO events
                        (source_id, uuid, event_id, info, date, tags, org, orgc,
-                        attribute_count, object_count, galaxy_names, report_count,
-                        has_ai_summary, has_ai_event_summary, source_report_count,
+                        attribute_count, ids_attribute_count, object_count, galaxy_names, report_count,
+                        has_ai_summary, has_ai_event_summary, source_report_count, report_indicator_count,
                         vulnerability_ids, fetched_at)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     [(r["source_id"], r["uuid"], r["event_id"], r["info"], r["date"],
                       json.dumps(r["tags"]), r["org"], r["orgc"],
-                      r["attribute_count"], r["object_count"],
+                      r["attribute_count"], r.get("ids_attribute_count", 0), r["object_count"],
                       json.dumps(r["galaxy_names"]), r["report_count"],
                       1 if r.get("has_ai_summary") else 0,
                       1 if r.get("has_ai_event_summary") else 0, r.get("source_report_count", 0),
+                      r.get("report_indicator_count", 0),
                       json.dumps(r.get("vulnerability_ids") or []), now)
                      for r in rows],
                 )
@@ -994,6 +1036,10 @@ def _sweep():
         refresh_indicator_stats()
     except Exception:
         logger.exception("collection cache: indicator statistics failed")
+    try:
+        refresh_extractions()
+    except Exception:
+        logger.exception("collection cache: the extracted events could not be read")
 
     message = f"{events} event(s) from {len(sources) - failures} source(s), {new} new"
     if failures:
@@ -1071,21 +1117,23 @@ def insert_event(row: dict) -> None:
         conn.execute(
             """INSERT OR REPLACE INTO events
                (source_id, uuid, event_id, info, date, tags, org, orgc,
-                attribute_count, object_count, galaxy_names, report_count,
-                has_ai_summary, has_ai_event_summary, source_report_count,
+                attribute_count, ids_attribute_count, object_count, galaxy_names, report_count,
+                has_ai_summary, has_ai_event_summary, source_report_count, report_indicator_count,
                 vulnerability_ids, fetched_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 row["source_id"], row["uuid"], row.get("event_id", ""),
                 row.get("info", ""), row.get("date", ""),
                 json.dumps(row.get("tags", [])),
                 row.get("org", ""), row.get("orgc", ""),
-                row.get("attribute_count", 0), row.get("object_count", 0),
+                row.get("attribute_count", 0), row.get("ids_attribute_count", 0),
+                row.get("object_count", 0),
                 json.dumps(row.get("galaxy_names", [])),
                 row.get("report_count", 0),
                 1 if row.get("has_ai_summary") else 0,
                 1 if row.get("has_ai_event_summary") else 0,
                 row.get("source_report_count", 0),
+                row.get("report_indicator_count", 0),
                 json.dumps(row.get("vulnerability_ids") or []),
                 time.time(),
             ),
@@ -1116,6 +1164,8 @@ def get_events_by_uuids(uuids: list) -> list:
                 "org": r["org"],
                 "orgc": r["orgc"],
                 "attribute_count": r["attribute_count"],
+                "ids_attribute_count": r["ids_attribute_count"],
+                "report_indicator_count": r["report_indicator_count"],
                 "object_count": r["object_count"],
                 "galaxy_names": json.loads(r["galaxy_names"] or "[]"),
                 "report_count": r["report_count"],
@@ -1235,6 +1285,46 @@ def is_flagged(uuid: str) -> bool:
     except Exception as exc:
         logger.warning("is_flagged failed for %s: %s", uuid, exc)
         return False
+
+
+def set_extraction(source_uuid: str, draft_uuid: str, pushed_to: str = "", pushed_url: str = "") -> None:
+    """Record that an article was extracted into a draft, and where it was pushed last."""
+    try:
+        with _db() as conn:
+            conn.execute("INSERT OR REPLACE INTO extractions (source_uuid, draft_uuid, pushed_to, pushed_url, updated_at) "
+                         "VALUES (?, ?, ?, ?, ?)", (source_uuid, draft_uuid, pushed_to, pushed_url, time.time()))
+    except Exception as exc:
+        logger.warning("set_extraction failed for %s: %s", source_uuid, exc)
+
+
+def replace_extractions(rows: list) -> None:
+    """Make the extracted articles exactly ``rows``, as read from zsazsa's MISP:
+    each {"source_uuid", "draft_uuid", "pushed_to", "pushed_url"}."""
+    with _db() as conn:
+        conn.execute("DELETE FROM extractions")
+        conn.executemany("INSERT OR REPLACE INTO extractions (source_uuid, draft_uuid, pushed_to, pushed_url, updated_at) "
+                         "VALUES (?, ?, ?, ?, ?)",
+                         [(r["source_uuid"], r["draft_uuid"], r["pushed_to"], r["pushed_url"], time.time()) for r in rows])
+
+
+def get_extractions() -> dict:
+    """The extracted articles by the uuid of their event."""
+    try:
+        with _db() as conn:
+            rows = conn.execute("SELECT source_uuid, draft_uuid, pushed_to, pushed_url FROM extractions").fetchall()
+        return {r["source_uuid"]: {"draft": r["draft_uuid"], "pushed_to": r["pushed_to"] or "",
+                                   "pushed_url": r["pushed_url"] or ""} for r in rows}
+    except Exception as exc:
+        logger.warning("get_extractions failed: %s", exc)
+        return {}
+
+
+def refresh_extractions() -> None:
+    """Re-read which articles were extracted into a MISP event. The drafts are
+    on zsazsa's own MISP, which article_events reads."""
+    from webapp import article_events
+
+    article_events.sync_extraction_index()
 
 
 def get_flagged_uuids() -> set:

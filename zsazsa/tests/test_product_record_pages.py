@@ -114,6 +114,7 @@ class Pages(unittest.TestCase):
                                 list_stakeholders=mock.Mock(return_value=[]), list_pirs=mock.Mock(return_value=[]),
                                 galaxy_sectors=mock.Mock(return_value=[]),
                                 galaxy_geography=mock.Mock(return_value=[]),
+                                galaxy_threat_actors=mock.Mock(return_value=[]),
                                 list_briefings=mock.Mock(return_value=[])),
             mock.patch.object(threat_landscape, "_queued_events", return_value=[]),
         ):
@@ -699,6 +700,8 @@ class CollectionEventPage(Pages):
         source = {"id": "scraper", "label": "MISP scraper", "kind": "scraper", "url": "https://misp.example.org"}
         self.enterContext(mock.patch.object(data_collection, "_find_source", return_value=source))
         self.enterContext(mock.patch.object(data_collection, "_connect_source", return_value=(self.misp, None)))
+        # Whether the event was extracted is asked of zsazsa's own MISP and the job store.
+        self.enterContext(mock.patch.object(data_collection, "_extraction", return_value={"job": "", "has_article": False}))
 
     def event(self, tags, links=()):
         event = MISPEvent()
@@ -718,7 +721,8 @@ class CollectionEventPage(Pages):
         self.assertIn("TLP:CLEAR", hero.select_one(".hero-tlp").get_text())
         legs = [leg.get_text(" ", strip=True) for leg in hero.select(".delivery .leg")]
         self.assertEqual(legs, ["Collected MISP scraper", "Workflow ongoing",
-                                "Threat landscape report queue tagged", "Source reliability B (Admiralty)"])
+                                "Threat landscape report queue tagged", "Source reliability B (Admiralty)",
+                                "MISP event not extracted"])
         form = hero.select_one('form[action="/products/threat-landscape/remove-from-queue"]')
         self.assertEqual(form.select_one("input[name=event]")["value"], UUID)
         self.assertTrue(form.has_attr("data-submit-confirm"))

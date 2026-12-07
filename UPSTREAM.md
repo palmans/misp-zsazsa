@@ -7,7 +7,7 @@ changes belong in `deploy/`.
 
 | Folder | Repository | Commit | Date |
 |---|---|---|---|
-| `misp-docker/` | https://github.com/MISP/misp-docker | `d9e2dd1a07ec` | 2026-11-26 |
+| `misp-docker/` | https://github.com/MISP/misp-docker | `3e62d8ac429c` | 2026-12-07 |
 | `misp-scraper/` | https://github.com/cudeso/misp-scraper | `4919f4dc6d37` | 2026-11-30 |
-| `zsazsa/` | https://github.com/zsazsa-project/zsazsa | `d2febfc4d721` | 2026-11-30 |
+| `zsazsa/` | https://github.com/zsazsa-project/zsazsa | `f005af193d5e` | 2026-12-04 |
 
