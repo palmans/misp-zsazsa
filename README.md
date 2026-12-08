@@ -75,7 +75,7 @@ The three folders `misp-docker/`, `misp-scraper/` and `zsazsa/` are copies of th
 | `deploy/patches/<folder>/*.patch` | Fixes upstream does not have (yet), applied by `update-upstream.sh`; e.g. misp-scraper follows NCSC-NL's advisory links to the advisory itself | yes |
 | `deploy/reverse-proxy.example.conf` | Example configuration for a plain nginx reverse proxy | yes |
 | `scripts/init.sh` | Generates all configuration, passwords, keys and the certificate from `deploy/settings.env` | yes |
-| `scripts/update-upstream.sh` | Refreshes the three upstream folders and applies `deploy/patches/` | yes |
+| `scripts/update-upstream.sh` | Refreshes the three upstream folders to their newest release and applies `deploy/patches/` | yes |
 | `scripts/update.sh` | Updates the Docker host to the repository: `git pull`, `init.sh`, both stacks, prompt check | yes |
 | `.github/workflows/upstream-update.yml` | Runs `update-upstream.sh` every Monday, opens a pull request with the upstream changes and runs the tests on it | yes |
 | `tests/check.sh`, `tests/e2e.sh` | Tests that the deployment still works with the upstream folders (see [Tests](#tests)) | yes |
@@ -280,7 +280,15 @@ The stacks show up in Portainer as stacks created outside Portainer ("limited" c
 
 ## Updating
 
-The *Upstream update* workflow (`.github/workflows/upstream-update.yml`) runs `scripts/update-upstream.sh` on GitHub every Monday, and on demand under *Actions → Upstream update → Run workflow*. When upstream changed, it opens or updates one pull request on the branch `upstream/update`, with links to the upstream commits, the new MISP image versions, the lines added to zsazsa's CHANGELOG and the patches that no longer apply (label `patch-failed`). It then runs the [tests](#tests) on that branch and reports the result on the pull request as the status *Upstream update / tests* (and in a comment when they fail). The workflow needs *Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests*. Once the tests are done, it requests a review from the GitHub users in the repository variable `UPSTREAM_NOTIFY` (*Settings → Secrets and variables → Actions → Variables*, logins separated by spaces; `epalmans` when it is not set) and mentions them in a comment with the result, so they get a notification (web, e-mail, GitHub Mobile, as their notification settings say), also when an open pull request was only updated.
+Updates take upstream **releases** only:
+
+- **misp-scraper and zsazsa:** their newest version tag (`vX.Y.Z`).
+- **misp-docker** has no releases: a new MISP or misp-modules version in its `template.env` counts as one. The update then takes the newest misp-docker commit of that version that has images, and `init.sh` pins the images to that commit (`misp-core:<commit>`), not to `v2.5.54`: misp-docker rebuilds the version tags with every change on its master, so they can drift from the compose file in `misp-docker/`.
+- A folder never goes back: one that is newer than the newest release stays as it is until a newer release.
+
+`UPSTREAM.md` lists the commit and release of each folder.
+
+The *Upstream update* workflow (`.github/workflows/upstream-update.yml`) runs `scripts/update-upstream.sh` on GitHub every Monday, and on demand under *Actions → Upstream update → Run workflow*. When there is a new release, it opens or updates one pull request on the branch `upstream/update`, with links to the upstream commits, the new MISP image versions, the lines added to zsazsa's CHANGELOG and the patches that no longer apply (label `patch-failed`). It then runs the [tests](#tests) on that branch and reports the result on the pull request as the status *Upstream update / tests* (and in a comment when they fail). The workflow needs *Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests*. Once the tests are done, it requests a review from the GitHub users in the repository variable `UPSTREAM_NOTIFY` (*Settings → Secrets and variables → Actions → Variables*, logins separated by spaces; `epalmans` when it is not set) and mentions them in a comment with the result, so they get a notification (web, e-mail, GitHub Mobile, as their notification settings say), also when an open pull request was only updated.
 
 Review and merge it once that status is green, then update the Docker host:
 
@@ -295,7 +303,7 @@ By hand (without the pull request, or without `update.sh`):
 
 ```bash
 cd /opt/misp-zsazsa
-bash scripts/update-upstream.sh    # refreshes misp-docker/, misp-scraper/, zsazsa/ and UPSTREAM.md
+bash scripts/update-upstream.sh    # refreshes misp-docker/, misp-scraper/, zsazsa/ and UPSTREAM.md to their newest release
 git diff --stat                    # review upstream changes
 bash scripts/init.sh               # applies the new MISP image tags to misp-docker/.env
 

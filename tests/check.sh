@@ -9,7 +9,7 @@
 #   - scripts/lib.sh, scripts/init.sh (run twice in a copy of the repository)
 #     and the Compose configuration of both stacks that comes out of it
 #   - .github/scripts/upstream-pr.sh and scripts/update-upstream.sh
-#   - the MISP images template.env pins exist
+#   - the MISP images init.sh pins (the misp-docker commit of UPSTREAM.md) exist
 #
 # Needs bash, git, python3, openssl and the docker CLI with Compose (no Docker
 # daemon). ShellCheck when installed (required on GitHub). CHECK_OFFLINE=1
@@ -98,7 +98,7 @@ section "Upstream misp-docker: what deploy/ and scripts/ rely on"
 
 for tag in CORE_TAG MODULES_TAG GUARD_TAG; do
     value=$(env_value misp-docker/template.env "$tag")
-    expect_match "template.env sets $tag (init.sh pins the images to it)" '^v?[0-9]' "$value"
+    expect_match "template.env sets $tag (init.sh copies it)" '^v?[0-9]' "$value"
 done
 
 nginx_dockerfile=misp-docker/nginx/Dockerfile
@@ -264,9 +264,12 @@ ZENV="$SANDBOX/zsazsa/docker/.env"
 expect_eq "misp-docker/.env: BASE_URL" "https://$HOSTNAME_" "$(env_value "$MENV" BASE_URL)"
 expect_eq "misp-docker/.env: ADMIN_ORG with a space" 'ADMIN_ORG="Test Org"' "$(grep '^ADMIN_ORG=' "$MENV")"
 expect_eq "misp-docker/.env: COMPOSE_FILE" "docker-compose.yml:../deploy/misp-docker.override.yml" "$(env_value "$MENV" COMPOSE_FILE)"
+IMAGE_TAG=$(awk -F'|' '$2 ~ /`misp-docker\/`/ { gsub(/[` ]/, "", $4); print substr($4, 1, 7) }' UPSTREAM.md)
 for tag in CORE MODULES; do
-    expect_eq "misp-docker/.env: ${tag}_RUNNING_TAG pinned to template.env" \
-        "$(env_value misp-docker/template.env "${tag}_TAG")" "$(env_value "$MENV" "${tag}_RUNNING_TAG")"
+    expect_eq "misp-docker/.env: ${tag}_RUNNING_TAG pinned to the misp-docker commit of UPSTREAM.md" \
+        "$IMAGE_TAG" "$(env_value "$MENV" "${tag}_RUNNING_TAG")"
+    expect_eq "misp-docker/.env: ${tag}_TAG of template.env" \
+        "$(env_value misp-docker/template.env "${tag}_TAG")" "$(env_value "$MENV" "${tag}_TAG")"
 done
 for key in MYSQL_PASSWORD MYSQL_ROOT_PASSWORD REDIS_PASSWORD ADMIN_PASSWORD ENCRYPTION_KEY GPG_PASSPHRASE SUPERVISOR_PASSWORD; do
     expect_match "misp-docker/.env: $key generated" '^[A-Za-z0-9]{32}$' "$(env_value "$MENV" "$key")"
@@ -393,7 +396,7 @@ fi
 
 if [[ -s "$TMP/compose-misp-docker.json" ]]; then
     py_checks - "$TMP/compose-misp-docker.json" "$SANDBOX" "$LAN_IP" "$HOSTNAME_" \
-        "$(env_value misp-docker/template.env CORE_TAG)" "$(env_value misp-docker/template.env MODULES_TAG)" << 'PY'
+        "$IMAGE_TAG" "$IMAGE_TAG" << 'PY'
 import json, sys
 cfg = json.load(open(sys.argv[1]))
 root, lan_ip, hostname, core_tag, modules_tag = sys.argv[2:7]
@@ -571,6 +574,17 @@ else
     check "files upstream does not have are removed" test ! -e "$U/zsazsa/not-upstream"
     check "no stash left behind" test ! -e "$U/.upstream-stash"
     check "UPSTREAM.md lists the three folders" test "$(grep -c '^| `' "$U/UPSTREAM.md")" -eq 3
+    # Releases only, never back: what runs now is the newest release, or newer.
+    for dir in misp-docker misp-scraper zsazsa; do
+        before=$(awk -F'|' -v d="\`$dir/\`" '{ f = $2; gsub(/ /, "", f) } f == d { gsub(/[` ]/, "", $4); print $4 }' UPSTREAM.md)
+        after=$(awk -F'|' -v d="\`$dir/\`" '{ f = $2; gsub(/ /, "", f) } f == d { gsub(/[` ]/, "", $4); print $4 }' "$U/UPSTREAM.md")
+        release=$(awk -F'|' -v d="\`$dir/\`" '{ f = $2; gsub(/ /, "", f) } f == d { gsub(/^ +| +$/, "", $6); print $6 }' "$U/UPSTREAM.md")
+        if [[ "$before" == "$after" ]]; then
+            pass "$dir: kept $after ($release)"
+        else
+            expect_match "$dir: $before -> $after is a release" '^(v[0-9]+\.[0-9]+\.[0-9]+|MISP v)' "$release"
+        fi
+    done
     if [[ -s "$TMP/failed-patches" ]]; then
         fail "all patches apply to the current upstream" "$(cat "$TMP/failed-patches")"
     else

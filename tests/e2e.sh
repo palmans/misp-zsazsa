@@ -339,7 +339,7 @@ verify() {
 
     section "$phase: through the reverse proxy, as a browser"
     py_checks "$TESTS/e2e_http.py" "$HOSTNAME_" "$PROXY_IP" "$LAN_IP" "$HTTPS_PORT" "$HTTP_PORT" \
-        "$ADMIN_EMAIL" "$ADMIN_PASSWORD" "$ADMIN_KEY" "$(env_value "$MENV" CORE_RUNNING_TAG)"
+        "$ADMIN_EMAIL" "$ADMIN_PASSWORD" "$ADMIN_KEY" "$(env_value "$MENV" CORE_TAG)"
 
     section "$phase: zsazsa and misp-scraper use MISP"
     local zkey skey
