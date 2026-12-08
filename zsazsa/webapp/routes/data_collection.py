@@ -158,7 +158,7 @@ def _build_list_context() -> dict:
     label_map = {s["id"]: s["label"] for s in sources}
     all_source_ids = [s["id"] for s in sources]
 
-    events = collection_cache.get_events(all_source_ids, [], 2000)
+    events = collection_cache.get_events(all_source_ids, [], None)
     kind_map = {s["id"]: s["kind"] for s in sources}
     for ev in events:
         ev["source_label"] = label_map.get(ev["source_id"], ev["source_id"])
@@ -244,6 +244,7 @@ def _build_list_context() -> dict:
         collection_tag_hide_prefixes=(getattr(config, "COLLECTION_TAG_HIDE_PREFIXES", []) or [])
         + [misp_store.REPORT_TAG_PREFIX, misp_store.REPORT_KIND_TAG_PREFIX, misp_store.PROVIDER_TAG_PREFIX],
         scope_galaxy=misp_store.scope_galaxy_items(),
+        extractions=collection_cache.get_extractions(),
         draft_briefings=_draft_briefings(),
         events_being_summarised=_events_being_summarised(),
         summarisable_source_ids={s["id"] for s in sources if _may_summarise(s)},
@@ -398,6 +399,7 @@ def pull():
 
     row = collection_cache._extract_row(event, source_id)
     row["report_count"] = len(reports)
+    row["report_indicator_count"] = collection_cache.report_indicator_count(reports)
     collection_cache.insert_event(row)
 
     audit.record(
@@ -495,7 +497,25 @@ def detail(uuid):
         source_id=source_id,
         draft_briefings=_draft_briefings(),
         lookup_event=_lookup_event(src, event.uuid),
+        extraction=_extraction(event.uuid, reports),
     )
+
+
+def _extraction(uuid: str, reports) -> dict:
+    """What the page says about extracting the event into a MISP event: its
+    draft, the job reading it, or whether there is an article to read. The
+    draft comes from the collection cache, which the sweep keeps in line with
+    zsazsa's MISP, so a page does not search MISP for it."""
+    from webapp import article_events
+
+    job = article_events.running_job(uuid)
+    found = {"job": job["id"] if job else "",
+             "has_article": any(collection_cache.is_article(r["name"], r["content"]) for r in reports)}
+    listed = collection_cache.get_extractions().get(uuid)
+    if listed:
+        found["draft"] = {"uuid": listed["draft"], "state": "pushed" if listed["pushed_to"] else "review",
+                          "pushed_to": listed["pushed_to"]}
+    return found
 
 
 def _tag_event_scope(misp, event, context: dict) -> list:
@@ -794,20 +814,20 @@ def lookup_report(uuid):
         event = misp.get_event(uuid, pythonify=True)
         if not event or isinstance(event, dict):
             return jsonify({"ok": False, "error": "Event not found"}), 404
-        title = f"{value} on {where}"
-        misp_store.add_own_report(misp, event.id, title, content, distribution=0,
-                                  prefix=collection_cache.LOOKUP_REPORT_PREFIX)
+        name = misp_store.add_own_report(misp, event.id, f"{value} on {where}", content, distribution=0,
+                                         prefix=collection_cache.LOOKUP_REPORT_PREFIX)
     except Exception as exc:
         logger.warning("Could not add the lookup of %r to %s: %s", value, uuid, exc)
         return jsonify({"ok": False, "error": "Could not add the report to the MISP event."}), 502
-    message = (f'Added to this event as the report "{collection_cache.LOOKUP_REPORT_PREFIX} {title}", '
-               "for your organisation only.")
+    message = f'Added to this event as the report "{name}", for your organisation only.'
     if src["kind"] == "misp" and not _publish_again(misp, event):
         message += _NOT_PUBLISHED_AGAIN
     _refresh_cached_event(uuid, source_id, misp, context="lookup report")
     audit.record("add-lookup-report", "misp-event", entity_id=uuid, entity_label=event.info or uuid,
                  details=f"Lookup of {value} on {where}")
-    return jsonify({"ok": True, "message": message})
+    # The page shows the report straight away, without a reload.
+    today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    return jsonify({"ok": True, "message": message, "report": {"name": name, "content": content, "date": today}})
 
 
 @bp.route("/<string:uuid>/preview")
@@ -819,6 +839,9 @@ def preview(uuid):
         message, status = error
         return jsonify({"ok": False, "error": message}), status
     misp_url = f"{src['url'].rstrip('/')}/events/view/{uuid}"
+    extraction = _extraction(event.uuid, reports)
+    if "draft" in extraction:
+        extraction["review_url"] = url_for("article_events.review", uuid=extraction["draft"]["uuid"])
     return jsonify({
         "ok": True,
         "event": _extract_event_detail(event),
@@ -827,6 +850,7 @@ def preview(uuid):
         "detail_url": misp_url,
         "source_label": src["label"],
         "lookup_event": _lookup_event(src, event.uuid),
+        "extraction": extraction,
     })
 
 
@@ -1268,7 +1292,8 @@ def manual_detail(uuid):
     cached = collection_cache.get_events_by_uuids([uuid])
     src = _find_source(cached[0]["source_id"]) if cached else None
     return render_template("data_collection/manual_detail.html", event=event, misp_url=misp_url,
-                           lookup_event=_lookup_event(src, uuid) if src else None)
+                           lookup_event=_lookup_event(src, uuid) if src else None, source_id=src["id"] if src else "",
+                           extraction=_extraction(uuid, event["reports"]) if src else {})
 
 
 @bp.route("/manual/<string:uuid>/attach", methods=["POST"])
@@ -1741,7 +1766,7 @@ def bulk_reject_excluded():
     }
 
     all_source_ids = [s["id"] for s in _sources()]
-    events = collection_cache.get_events(all_source_ids, [], 2000)
+    events = collection_cache.get_events(all_source_ids, [], None)
     if requested_uuids:
         events = [ev for ev in events if (ev.get("uuid") or "") in requested_uuids]
 

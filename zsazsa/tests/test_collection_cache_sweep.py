@@ -38,6 +38,7 @@ class Sweep(unittest.TestCase):
         # pruning that follows would act on this install's cache.
         for patcher in (mock.patch.object(job_store, "_command", return_value=None),
                         mock.patch.object(collection_cache, "refresh_indicator_stats"),
+                        mock.patch.object(collection_cache, "refresh_extractions"),
                         mock.patch.object(collection_cache, "locate_ips"),
                         mock.patch.object(collection_cache, "_manual_sources", return_value=[]),
                         mock.patch.object(collection_cache, "_forget_removed_manual_sources")):
@@ -130,6 +131,7 @@ class RemovedManualSource(unittest.TestCase):
                                           return_value={"events": 0, "new": 0, "error": ""}),
                         mock.patch.object(collection_cache, "scraper_enabled", return_value=True),
                         mock.patch.object(collection_cache, "refresh_indicator_stats"),
+                        mock.patch.object(collection_cache, "refresh_extractions"),
                         mock.patch.object(collection_cache, "locate_ips")):
             patcher.start()
             self.addCleanup(patcher.stop)

@@ -176,7 +176,7 @@ ZCFG="$SANDBOX/zsazsa/docker/volumes/config/__init__.py"
 SCFG="$SANDBOX/zsazsa/docker/volumes/scraper-config/scraper.py"
 misp() { (cd "$SANDBOX/misp-docker" && docker compose "$@"); }
 zsazsa() { (cd "$SANDBOX/zsazsa/docker" && docker compose "$@"); }
-cake() { misp exec -T misp-core sudo -u www-data /var/www/MISP/app/Console/cake "$@"; }
+cake() { misp exec -T -u www-data misp-core /var/www/MISP/app/Console/cake "$@"; }
 
 # Steps 2 and 3 of README.md's installation.
 settings() {
@@ -305,8 +305,13 @@ verify() {
     for stack in misp zsazsa; do
         while read -r svc; do
             [[ -n "$svc" ]] || continue
-            state=$($stack ps --format '{{.State}} {{.Health}}' "$svc" 2>&1 | sed 's/ *$//')
-            expect_match "$svc runs${state:+ ($state)}" '^running( healthy)?$' "$state"
+            state=$($stack ps -a --format '{{.State}} {{.Health}}' "$svc" 2>&1 | sed 's/ *$//')
+            # A one-shot service (restart "no"), as misp-docker's misp-core-init,
+            # is done once it exited 0.
+            if [[ "$state" == exited ]]; then
+                state+=" $(docker inspect -f 'restart={{.HostConfig.RestartPolicy.Name}} code={{.State.ExitCode}}'                     "$($stack ps -aq "$svc")" 2>&1)"
+            fi
+            expect_match "$svc runs${state:+ ($state)}" '^(running( healthy)?|exited restart=no code=0)$' "$state"
         done < <($stack config --services)
     done
     # Crash loops: a container that restarted is not fine because it runs now.
@@ -390,7 +395,13 @@ PY
     after=$(sha256sum "$ZCFG" "$SCFG")
     expect_eq "post-install.sh again changes no configuration" "$before" "$after"
     out=$(bash "$SANDBOX/scripts/sync-prompts.sh" 2>&1)
-    expect_match "sync-prompts.sh: the prompts match the image" 'All prompts match' "$out"
+    if [[ "$phase" == *"(after the update)" ]]; then
+        # The prompts in the volume survive an update; one that the update
+        # changes differs until it is taken with --apply (README, "Updating").
+        expect_match "sync-prompts.sh lists the prompts the update changed" 'All prompts match|differs  ' "$out"
+    else
+        expect_match "sync-prompts.sh: the prompts match the image" 'All prompts match' "$out"
+    fi
     if out=$(bash "$SANDBOX/scripts/report.sh" "$WORK/report.txt" 2>&1); then
         pass "report.sh"
         local secret leaked=()

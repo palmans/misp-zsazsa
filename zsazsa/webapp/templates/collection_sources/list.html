@@ -19,6 +19,7 @@
   <a class="nav-link" href="#sources-misp-servers"><i class="fas fa-server"></i>MISP servers</a>
   <a class="nav-link" href="#sources-manual"><i class="fas fa-hand"></i>Manual sources</a>
   <a class="nav-link" href="#sources-imap"><i class="fas fa-inbox"></i>IMAP mailboxes</a>
+  <a class="nav-link" href="#sources-threat-reports"><i class="fas fa-book-open"></i>Threat reports</a>
 </nav>
 
 {# ── MISP scraper ─────────────────────────────────────────────────────── #}
@@ -330,6 +331,11 @@
                     <label class="form-check-label small">Allow adding reports to events</label>
                     <span class="text-muted" data-bs-toggle="tooltip" title="Offers the AI summary on this server's events in data collection, and lets the analyser add one to the events it reads. zsazsa adds the summary as a report for your organisation only, and publishes the event again without an e-mail, so the key needs to be able to modify and publish the event."><i class="fas fa-circle-info ms-1 small"></i></span>
                   </div>
+                  <div class="form-check form-switch mb-0">
+                    <input class="form-check-input server-allow-push-switch" type="checkbox" {{ 'checked' if s.get('allow_push') }}>
+                    <label class="form-check-label small">Allow pushing extracted events</label>
+                    <span class="text-muted" data-bs-toggle="tooltip" title="Offers this server in the push dialog of an article extracted into a MISP event on Data collection. zsazsa adds the event with this server's key, or updates it when it was pushed before, so the key needs to be able to add events, and to publish them when the analyst asks to."><i class="fas fa-circle-info ms-1 small"></i></span>
+                  </div>
                   <button type="button" class="btn btn-sm btn-primary save-server-btn" data-dirty-save>
                     <i class="fas fa-floppy-disk me-1"></i>Save server
                   </button>
@@ -454,6 +460,11 @@
                     <input class="form-check-input server-allow-reports-switch" type="checkbox">
                     <label class="form-check-label small">Allow adding reports to events</label>
                     <span class="text-muted" data-bs-toggle="tooltip" title="Offers the AI summary on this server's events in data collection, and lets the analyser add one to the events it reads. zsazsa adds the summary as a report for your organisation only, and publishes the event again without an e-mail, so the key needs to be able to modify and publish the event."><i class="fas fa-circle-info ms-1 small"></i></span>
+                  </div>
+                  <div class="form-check form-switch mb-0">
+                    <input class="form-check-input server-allow-push-switch" type="checkbox">
+                    <label class="form-check-label small">Allow pushing extracted events</label>
+                    <span class="text-muted" data-bs-toggle="tooltip" title="Offers this server in the push dialog of an article extracted into a MISP event on Data collection. zsazsa adds the event with this server's key, or updates it when it was pushed before, so the key needs to be able to add events, and to publish them when the analyst asks to."><i class="fas fa-circle-info ms-1 small"></i></span>
                   </div>
                   <button type="button" class="btn btn-sm btn-primary save-server-btn" data-dirty-save>
                     <i class="fas fa-floppy-disk me-1"></i>Save server
@@ -637,6 +648,26 @@
   </div>
 </div>
 
+{# ── Threat reports ───────────────────────────────────────────────────── #}
+<div class="card content-card mb-4 settings-section" id="sources-threat-reports">
+  <div class="card-header d-flex align-items-center justify-content-between">
+    <span><i class="fas fa-book-open me-2"></i>Threat reports</span>
+    <span class="badge source-enabled" style="font-size:.7rem;"><i class="fas fa-circle-check me-1"></i>Enabled</span>
+  </div>
+  <div class="card-body">
+    <p class="text-muted small">
+      Long reports, such as a vendor's yearly one, imported as a PDF under "Threat report" on the
+      <a href="{{ url_for('data_collection.index') }}">Data collection</a> page. Each story in it becomes a manual
+      entry under the manual source picked at import, and goes into the threat landscape queue. Threat reports are
+      always on. The largest PDF an import takes is set under
+      <a href="{{ url_for('config_page.index', tab='tab-system', _anchor='system-web') }}">Settings &gt; System &gt; Web server</a>.
+    </p>
+    <a href="{{ url_for('report_import.index') }}" class="btn btn-sm btn-outline-primary">
+      <i class="fas fa-book-open me-1"></i>Imported threat reports
+    </a>
+  </div>
+</div>
+
 </div>
 {% endblock %}
 
@@ -706,6 +737,7 @@
           verify_tls: row.querySelector('[name="server_verify_tls"]')?.value === 'true',
           enabled: !!row.querySelector('.server-enabled-switch')?.checked,
           allow_reports: !!row.querySelector('.server-allow-reports-switch')?.checked,
+          allow_push: !!row.querySelector('.server-allow-push-switch')?.checked,
           analyse: !!row.querySelector('.server-analyse-switch')?.checked,
           tags: (row.querySelector('[name="server_tags"]')?.value || '').trim(),
           tags_and: (row.querySelector('[name="server_tags_and"]')?.value || '').trim(),
