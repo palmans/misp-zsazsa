@@ -270,8 +270,8 @@ docker compose run --rm scraper-cron cron
 
 # MISP command line (cake)
 cd /opt/misp-zsazsa/misp-docker
-docker compose exec misp-core sudo -u www-data /var/www/MISP/app/Console/cake Admin getSetting MISP.baseurl
-docker compose exec misp-core sudo -u www-data /var/www/MISP/app/Console/cake user change_pw <email> '<new password>'
+docker compose exec -u www-data misp-core /var/www/MISP/app/Console/cake Admin getSetting MISP.baseurl
+docker compose exec -u www-data misp-core /var/www/MISP/app/Console/cake user change_pw <email> '<new password>'
 ```
 
 After changing `deploy/settings.env`, run `bash scripts/init.sh` and then `docker compose up -d` in both stacks. Settings that live in the zsazsa or misp-scraper configuration (MISP URL, API keys, Redis) are not rewritten by `init.sh`: change them in `zsazsa/docker/volumes/` or on zsazsa's Settings page.

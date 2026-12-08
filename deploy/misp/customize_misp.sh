@@ -4,7 +4,12 @@
 # Settings here are re-applied on every start; keep them idempotent.
 set -euo pipefail
 
-CAKE="sudo -u www-data /var/www/MISP/app/Console/cake"
+CAKE=/var/www/MISP/app/Console/cake
+# misp-core runs as www-data itself since misp-docker 3e62d8a (2026-12); the
+# images before it ran this as root, which has to switch to www-data.
+if [[ $(id -u) == 0 ]]; then
+    CAKE="sudo -u www-data $CAKE"
+fi
 
 # TLS terminates at the reverse proxy: without this MISP considers the
 # connection insecure (security audit), and does not mark session cookies Secure.

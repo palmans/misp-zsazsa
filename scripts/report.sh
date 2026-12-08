@@ -16,7 +16,7 @@ MISP() { (cd "$ROOT/misp-docker" && docker compose "$@"); }
 ZSAZSA() { (cd "$ROOT/zsazsa/docker" && docker compose "$@"); }
 
 section() { printf '\n===== %s =====\n' "$*"; }
-cake() { MISP exec -T misp-core sudo -u www-data /var/www/MISP/app/Console/cake "$@" 2>&1; }
+cake() { MISP exec -T -u www-data misp-core /var/www/MISP/app/Console/cake "$@" 2>&1; }
 
 # Values of secret settings, then anything that still looks like a token.
 mask() {
