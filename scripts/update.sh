@@ -111,7 +111,7 @@ bash "$ROOT/scripts/init.sh" | sed -e '/^Done\. Next steps/,$d' -e 's/^/    /'
 MISP() { (cd "$MISP_DIR" && docker compose "$@"); }
 ZSAZSA() { (cd "$ZSAZSA_DIR" && docker compose "$@"); }
 
-info "MISP: $(get_env "$MISP_ENV" CORE_RUNNING_TAG), modules $(get_env "$MISP_ENV" MODULES_RUNNING_TAG)"
+info "MISP: $(get_env "$MISP_ENV" CORE_TAG), modules $(get_env "$MISP_ENV" MODULES_TAG) (images :$(get_env "$MISP_ENV" CORE_RUNNING_TAG))"
 (( IMAGE_PULL )) && MISP pull --quiet
 # A new MISP version updates its database at the start: that can take minutes.
 # misp-modules' health check gives up after seconds, which a slow start of it

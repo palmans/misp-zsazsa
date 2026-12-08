@@ -72,8 +72,10 @@ fi
 for tag in CORE_TAG MODULES_TAG GUARD_TAG; do
     set_env "$MISP_ENV" "$tag" "$(get_env "$MISP_DIR/template.env" "$tag")"
 done
-set_env "$MISP_ENV" CORE_RUNNING_TAG "$(get_env "$MISP_DIR/template.env" CORE_TAG)"
-set_env "$MISP_ENV" MODULES_RUNNING_TAG "$(get_env "$MISP_DIR/template.env" MODULES_TAG)"
+IMAGE_TAG="$(misp_image_tag)"
+[[ -n "$IMAGE_TAG" ]] || die "UPSTREAM.md names no misp-docker commit, so there are no images to pin."
+set_env "$MISP_ENV" CORE_RUNNING_TAG "$IMAGE_TAG"
+set_env "$MISP_ENV" MODULES_RUNNING_TAG "$IMAGE_TAG"
 set_env "$MISP_ENV" COMPOSE_PROJECT_NAME misp-docker
 set_env "$MISP_ENV" COMPOSE_FILE "docker-compose.yml:../deploy/misp-docker.override.yml"
 set_env "$MISP_ENV" BASE_URL "https://$MISP_HOSTNAME"

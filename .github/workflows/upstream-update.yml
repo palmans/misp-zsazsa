@@ -1,6 +1,6 @@
-# Refreshes misp-docker/, misp-scraper/ and zsazsa/ from upstream with
-# scripts/update-upstream.sh and opens (or updates) one pull request with the
-# changes. Nothing happens when upstream has not changed.
+# Refreshes misp-docker/, misp-scraper/ and zsazsa/ to their newest upstream
+# release with scripts/update-upstream.sh and opens (or updates) one pull
+# request with the changes. Nothing happens when there is no new release.
 #
 # Then it runs the Tests workflow (tests/check.sh, tests/e2e.sh) on that pull
 # request and reports the result on it, as the status "Upstream update / tests".

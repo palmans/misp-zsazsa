@@ -20,6 +20,14 @@ on_linux() { [[ "$(uname -s)" == Linux ]]; }
 # Letters and digits only: nothing to escape in .env, Redis URLs or Python.
 rand() { openssl rand -base64 192 | tr -dc 'A-Za-z0-9' | cut -c "1-$1"; }
 
+# misp-docker tags its images with the commit they were built from, and its
+# version tags (v2.5.54) with the newest build of that version. The images of
+# the commit in misp-docker/ (UPSTREAM.md) are the ones that fit its files;
+# update-upstream.sh only takes a commit that has them.
+misp_image_tag() {
+    awk -F'|' '$2 ~ /`misp-docker\/`/ { gsub(/[` ]/, "", $4); print substr($4, 1, 7) }' "$ROOT/UPSTREAM.md"
+}
+
 # Value of the active KEY= line in a .env file, without quotes.
 get_env() {
     local v

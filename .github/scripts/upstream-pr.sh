@@ -11,8 +11,8 @@ FAILED_FILE=${2:-}
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-# "folder repository commit date" per row of the UPSTREAM.md table.
-rows() { awk -F'|' '/^\| `/ { for (i = 2; i <= 5; i++) { gsub(/[` ]/, "", $i) } print $2, $3, $4, $5 }'; }
+# "folder repository commit date release" per row of the UPSTREAM.md table.
+rows() { awk -F'|' '/^\| `/ { for (i = 2; i <= 5; i++) { gsub(/[` ]/, "", $i) } gsub(/^ +| +$/, "", $6); print $2, $3, $4, $5, $6 }'; }
 
 declare -A OLD
 while read -r dir _ sha _; do OLD[$dir]=$sha; done < <(git show HEAD:UPSTREAM.md | rows)
@@ -41,15 +41,15 @@ echo
 echo "The workflow then installs this branch on a test runner, fresh and as an update of the base branch"
 echo "(\`tests/check.sh\`, \`tests/e2e.sh\`): see the status *Upstream update / tests* before merging."
 echo
-echo "| Folder | Change | Upstream commits | Files |"
-echo "|---|---|---|---|"
-while read -r dir repo sha date; do
+echo "| Folder | Change | Release | Upstream commits | Files |"
+echo "|---|---|---|---|---|"
+while read -r dir repo sha date release; do
     old=${OLD[$dir]:-}
     files=$(git diff --name-only HEAD -- "$dir" | wc -l)
     if [[ "$old" == "$sha" ]]; then
-        echo "| \`$dir\` | unchanged (\`$sha\`, $date) | | $files |"
+        echo "| \`$dir\` | unchanged (\`$sha\`, $date) | ${release:-} | | $files |"
     else
-        echo "| \`$dir\` | \`${old:-?}\` → \`$sha\` ($date) | [compare]($repo/compare/$old...$sha) | $files |"
+        echo "| \`$dir\` | \`${old:-?}\` → \`$sha\` ($date) | ${release:-} | [compare]($repo/compare/$old...$sha) | $files |"
     fi
 done < <(rows < UPSTREAM.md)
 echo
