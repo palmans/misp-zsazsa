@@ -1,0 +1,45 @@
+diff --git a/misp-scraper.py b/misp-scraper.py
+index f2146c2..d103e5a 100644
+--- a/misp-scraper.py
++++ b/misp-scraper.py
+@@ -76,6 +76,13 @@ class MispScraperFeedparser():
+             return "https://advisories.ncsc.nl/{}/{}.html".format(match.group(2), match.group(1).lower())
+         return link
+ 
++    def _too_old(self, published) -> bool:
++        """ Whether a feed entry is older than feed_max_age_days (0: no limit), as a feed that lists its
++            whole archive would otherwise make an event of every article in it. One without a date is kept. """
++        if not self.config.feed_max_age_days or not published:
++            return False
++        return published < time.strftime("%Y-%m-%d", time.localtime(time.time() - self.config.feed_max_age_days * 86400))
++
+     def _get_urls_feed(self, rss_feed, rss_feed_title, rss_feed_tags) -> dict:
+         """ Get all the URLs contained in a feed"""
+         urls = []
+@@ -104,7 +111,7 @@ class MispScraperFeedparser():
+                             title = entry.get('title', 'No title')
+                             link = self._resolve_link(entry.get('link', False) or '') or False
+                             published = self._get_entry_date(entry)
+-                            if link:
++                            if link and not self._too_old(published):
+                                 logging.debug("Found URL {} {} {}".format(rss_feed, title, link))
+                                 urls.append({"feed_title": rss_feed_title, "feed": rss_feed, "title": title, "link": link, "published": published, "feed_tags": rss_feed_tags})
+                 else:
+@@ -114,7 +121,7 @@ class MispScraperFeedparser():
+                             title = entry.get('title', 'No title')
+                             link = self._resolve_link(entry.get('link', False) or '') or False
+                             published = self._get_entry_date(entry)
+-                            if link:
++                            if link and not self._too_old(published):
+                                 logging.debug("Found URL - despite malformed XML- {} {} {}".format(rss_feed, title, link))
+                                 urls.append({"feed_title": rss_feed_title, "feed": rss_feed, "title": title, "link": link, "published": published, "feed_tags": rss_feed_tags})
+ 
+@@ -713,6 +720,8 @@ class MispScraperConfig():
+         self.feedlist = feedlist
+         self.rawhtml_distribution = rawhtml_distribution
+         self.rawhtml_sharing_group_id = rawhtml_sharing_group_id
++        # Not in every scraper.py: 0, no limit, when it is missing.
++        self.feed_max_age_days = int(globals().get("feed_max_age_days") or 0)
+         self.misp_warninglist = misp_warninglist
+         self.misp_warninglist_required_strings = misp_warninglist_required_strings
+         self.autodelete_when_no_required_strings = autodelete_when_no_required_strings
