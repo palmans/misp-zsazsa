@@ -212,6 +212,13 @@ else
     set_py "$SCR" rawhtml_distribution 0
     echo "    created; MISP API key: the admin key (replace it, see README.md)"
 fi
+# A feed that lists its whole archive would make an event of every article in
+# it, which the analyser does not read anyway (ANALYSER_MAX_EVENT_AGE_DAYS):
+# deploy/patches/misp-scraper/skip-old-entries.patch. Added once; set your own.
+if ! grep -qE '^feed_max_age_days[[:space:]]*=' "$SCR"; then
+    set_py "$SCR" feed_max_age_days 14
+    echo "    feed_max_age_days = 14: feed entries older than that are skipped"
+fi
 [[ -f "$VOL/scraper-config/feedlist.json" ]] || cp "$ROOT/misp-scraper/feedlist.json" "$VOL/scraper-config/feedlist.json"
 
 own_volumes

@@ -113,7 +113,7 @@ mask() {
     grep -v "PyMISP recommended" "$ROOT/zsazsa/docker/volumes/data/analyser.log" 2>&1 | tail -n 40
     printf -- '--- zsazsa/docker/volumes/scraper-config/scraper.log\n'
     tail -n 40 "$ROOT/zsazsa/docker/volumes/scraper-config/scraper.log" 2>&1
-    grep -E '^(misp_url|misp_verifycert|misp_distribution|rawhtml_distribution|logging_level|misp_scraper_tags_local|redis_channel)' \
+    grep -E '^(misp_url|misp_verifycert|misp_distribution|rawhtml_distribution|logging_level|misp_scraper_tags_local|redis_channel|feed_max_age_days)' \
         "$ROOT/zsazsa/docker/volumes/scraper-config/scraper.py" 2>&1
 } 2>&1 | grep -v 'variable is not set' | mask > "$OUT"
 

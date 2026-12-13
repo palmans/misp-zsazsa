@@ -80,16 +80,20 @@ shopt -u nullglob
 if (( ${#patches[@]} == 0 )); then
     skip "no patches"
 fi
-for patch in "${patches[@]}"; do
-    dir=$(basename "$(dirname "$patch")")
-    # Applied when it can be reversed cleanly.
-    if out=$(git apply --check --reverse --directory="$dir" "$patch" 2>&1); then
-        pass "$patch is applied to $dir/"
-    elif git apply --check --directory="$dir" "$patch" > /dev/null 2>&1; then
-        fail "$patch is NOT applied to $dir/ (it would apply: run scripts/update-upstream.sh, or apply it)"
-    else
-        fail "$patch no longer fits $dir/: upstream changed that code, or fixed it; update or remove the patch" "$out"
-    fi
+# update-upstream.sh applies them one after the other, so a patch can build on
+# the lines of one before it: they are taken back in the reverse order, in a copy.
+for dir in $(printf '%s\n' "${patches[@]}" | cut -d/ -f3 | sort -u); do
+    rm -rf "$TMP/patched" && mkdir -p "$TMP/patched" && cp -r "$dir" "$TMP/patched/"
+    for patch in $(printf '%s\n' "${patches[@]}" | grep "^deploy/patches/$dir/" | sort -r); do
+        # Applied when it can be reversed cleanly.
+        if out=$(cd "$TMP/patched" && git apply --reverse --directory="$dir" "$OLDPWD/$patch" 2>&1); then
+            pass "$patch is applied to $dir/"
+        elif (cd "$TMP/patched" && git apply --check --directory="$dir" "$OLDPWD/$patch") > /dev/null 2>&1; then
+            fail "$patch is NOT applied to $dir/ (it would apply: run scripts/update-upstream.sh, or apply it)"
+        else
+            fail "$patch no longer fits $dir/: upstream changed that code, or fixed it; update or remove the patch" "$out"
+        fi
+    done
 done
 
 # --- Upstream: what deploy/ and scripts/ rely on ------------------------------------
@@ -303,9 +307,10 @@ def assigned(path):
                         values[t.id] = ...
     return values
 
-def compare(name, example, generated, expected):
+def compare(name, example, generated, expected, ours=()):
     ex, gen = assigned(example), assigned(generated)
-    added = sorted(set(gen) - set(ex))
+    # ours: settings of our own patches (deploy/patches/), which no example has.
+    added = sorted(set(gen) - set(ex) - set(ours))
     if added:
         print(f"FAIL\t{name}: init.sh only sets settings the example has\t"
               f"not in {example.split(root + '/')[-1]} (renamed upstream?): {', '.join(added)}")
@@ -332,8 +337,8 @@ print(("PASS" if isinstance(secret, str) and len(secret) == 64 else "FAIL") + "\
 compare("misp-scraper config", f"{root}/zsazsa/docker/scraper.py.zsazsa",
         f"{root}/zsazsa/docker/volumes/scraper-config/scraper.py", {
     "misp_url": "https://misp-nginx:8443", "misp_key": admin_key, "misp_verifycert": False,
-    "misp_distribution": 0, "rawhtml_distribution": 0,
-})
+    "misp_distribution": 0, "rawhtml_distribution": 0, "feed_max_age_days": 14,
+}, ours=["feed_max_age_days"])
 PY
 # The configuration is a Python module that zsazsa imports.
 check "zsazsa config runs as Python" python3 -c 'import runpy, sys; runpy.run_path(sys.argv[1])' \
