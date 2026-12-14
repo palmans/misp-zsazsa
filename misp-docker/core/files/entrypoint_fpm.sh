@@ -37,8 +37,14 @@ init_mysql() {
         echo "... database has already been initialized"
         export DB_ALREADY_INITIALISED=true
     else
-        echo "... database has not been initialized, importing MySQL scheme..."
-        $MYSQL_CMD < /var/www/MISP/INSTALL/MYSQL.sql
+        echo "... database has not been initialized, importing MySQL scheme..."        
+        if [[ -f /var/www/MISP/INSTALL/MARIADB.sql ]] && echo "SELECT VERSION()" | $MYSQL_CMD | grep -qi mariadb; then
+            SCHEMA_FILE=/var/www/MISP/INSTALL/MARIADB.sql
+        else
+            SCHEMA_FILE=/var/www/MISP/INSTALL/MYSQL.sql
+        fi
+        echo "... database has not been initialized, importing $(basename "$SCHEMA_FILE") scheme..."
+        $MYSQL_CMD < "$SCHEMA_FILE"
     fi
 }
 
@@ -77,6 +83,22 @@ change_php_vars() {
         else
             echo "ERROR: REDIS_PASSWORD is not set but ENABLE_REDIS_EMPTY_PASSWORD is false. Please set REDIS_PASSWORD or enable ENABLE_REDIS_EMPTY_PASSWORD=true for passwordless Redis."
             exit 1
+        fi
+        # Optionally namespace the phpredis session keys (default prefix PHPREDIS_SESSION:).
+        # Appends prefix=<value> to the session.save_path query string so sessions can be
+        # isolated when Redis is shared with other applications.
+        if [[ -n "$PHP_REDIS_SESSION_PREFIX" ]]; then
+            # NOTE: '&' must be escaped in the sed replacement (an unescaped '&' expands to the
+            # whole match, duplicating session.save_path when it already has '?auth=...').
+            # The prefix value is escaped as well so '\', '&' and the '|' delimiter are literal.
+            if grep -qE "session.save_path = '[^']*\\?" "$FILE"; then
+                SESSION_PATH_SEP='\&'
+            else
+                SESSION_PATH_SEP='?'
+            fi
+            ESCAPED_SESSION_PREFIX=$(printf '%s\n' "$PHP_REDIS_SESSION_PREFIX" | sed -e 's/[\\&|]/\\&/g')
+            sed -i "s|\(session.save_path = '[^']*\)'|\1${SESSION_PATH_SEP}prefix=${ESCAPED_SESSION_PREFIX}'|" "$FILE"
+            echo "Configure PHP | Setting session key prefix 'prefix=${PHP_REDIS_SESSION_PREFIX}'"
         fi
         sed -i "s/session.sid_length = .*/session.sid_length = 64/" "$FILE"
         sed -i "s/session.use_strict_mode = .*/session.use_strict_mode = 1/" "$FILE"
