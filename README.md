@@ -297,7 +297,7 @@ cd /opt/misp-zsazsa
 sudo bash scripts/update.sh
 ```
 
-`update.sh` shows the incoming commits, new MISP image versions and the lines added to zsazsa's CHANGELOG, asks before it changes anything, and then does the steps below from `git pull` on (fast-forward only; it refuses when files git tracks were changed on the host): `init.sh`, `docker compose pull` and `up` for MISP, `build --pull` and `up` for zsazsa and misp-scraper (each until healthy), and lists the prompts that differ (`sync-prompts.sh`). What stays manual it prints at the end: the "Upgrading" notes, prompts to take over, migrations. Running it again is safe. `--yes` skips the question, `--skip-git` leaves the checkout as it is (after running `update-upstream.sh` yourself), `--no-image-pull` uses the images on the host.
+`update.sh` shows the incoming commits, new MISP image versions and the lines added to zsazsa's CHANGELOG, asks before it changes anything, and then does the steps below from `git pull` on (fast-forward only; it refuses when files git tracks were changed on the host): `init.sh`, `docker compose pull` and `up` for MISP, the one-way database upgrade a new major MISP version needs (MISP 3: a backup to `/var/backups/misp-zsazsa/<date>/misp-db-before-upgrade.sql.gz`, then `cake Admin runUpgrade`; MISP is offline meanwhile, which takes long on a large database), `build --pull` and `up` for zsazsa and misp-scraper (each until healthy), and lists the prompts that differ (`sync-prompts.sh`). What stays manual it prints at the end: the "Upgrading" notes, prompts to take over, migrations. Running it again is safe. `--yes` skips the question, `--skip-git` leaves the checkout as it is (after running `update-upstream.sh` yourself), `--no-image-pull` uses the images on the host.
 
 By hand (without the pull request, or without `update.sh`):
 
@@ -308,6 +308,9 @@ git diff --stat                    # review upstream changes
 bash scripts/init.sh               # applies the new MISP image tags to misp-docker/.env
 
 cd misp-docker      && docker compose pull && docker compose up -d
+# A new major MISP version (3.0): back up the database (see Backup), then, once:
+docker compose exec -u www-data misp-core /var/www/MISP/app/Console/cake Admin runUpgrade
+docker compose restart misp-core
 cd ../zsazsa/docker && docker compose build --pull && docker compose up -d
 ```
 

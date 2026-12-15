@@ -122,6 +122,36 @@ if ! MISP up -d --wait --wait-timeout 1800; then
         die "MISP did not become healthy. See: cd misp-docker && docker compose ps; docker compose logs misp-core"
 fi
 
+# MISP 3 converts the database once, one-way, and only from the command line
+# (cake Admin runUpgrade; misp-docker's start runs only runUpdates). Until then
+# MISP answers every request with 503, which is how this finds out.
+awaits_upgrade() {
+    MISP exec -T -e PORT="$(get_env "$MISP_ENV" MISP_HTTPS_PORT)" misp-core python3 -c '
+import os, ssl, urllib.error, urllib.request
+request = urllib.request.Request("https://misp-nginx:" + os.environ["PORT"] + "/servers/getVersion",
+                                 headers={"Authorization": os.environ["ADMIN_KEY"], "Accept": "application/json"})
+try:
+    urllib.request.urlopen(request, context=ssl._create_unverified_context(), timeout=60)
+except urllib.error.HTTPError as error:
+    raise SystemExit(0 if error.code == 503 and b"upgrade" in error.read() else 1)
+raise SystemExit(1)'
+}
+if awaits_upgrade; then
+    info "MISP: the database needs the one-way upgrade of this MISP version"
+    BACKUP="/var/backups/misp-zsazsa/$(date +%F)"
+    mkdir -p "$BACKUP"
+    MISP exec -T db sh -c 'exec mariadb-dump --single-transaction --routines --triggers -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' |
+        gzip > "$BACKUP/misp-db-before-upgrade.sql.gz" || die "Database backup failed: nothing was upgraded."
+    echo "    database backup: $BACKUP/misp-db-before-upgrade.sql.gz"
+    echo "    upgrading: MISP is offline until it is done, which can take long on a large database"
+    MISP exec -T -u www-data misp-core /var/www/MISP/app/Console/cake Admin runUpgrade | sed 's/^/    /' ||
+        die "The upgrade stopped; MISP stays offline. Fix what it reports, then run again: cd misp-docker && docker compose exec -u www-data misp-core /var/www/MISP/app/Console/cake Admin runUpgrade"
+    # PHP-FPM still has the old database layout cached.
+    MISP restart misp-core
+    MISP up -d --wait --wait-timeout 1800 || die "MISP did not become healthy after the upgrade."
+    ! awaits_upgrade || die "MISP still asks for the upgrade. See: cd misp-docker && docker compose logs misp-core"
+fi
+
 info "zsazsa and misp-scraper: build and start"
 if (( IMAGE_PULL )); then ZSAZSA build --pull; else ZSAZSA build; fi
 ZSAZSA up -d --wait --wait-timeout 600 ||
