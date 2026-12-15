@@ -74,9 +74,7 @@ ARG CORE_TAG
 ARG CORE_COMMIT
 
 # prepare composer.json
-RUN curl -o /tmp/composer.json https://raw.githubusercontent.com/MISP/MISP/${CORE_COMMIT:-${CORE_TAG}}/app/composer.json && \
-    sed -i '/cake-resque/d' /tmp/composer.json && \
-    sed -i 's/authentication",/authentication"/' /tmp/composer.json
+RUN curl -o /tmp/composer.json https://raw.githubusercontent.com/MISP/MISP/${CORE_COMMIT:-${CORE_TAG}}/app/composer.json
 
 # inject composer binary
 COPY --from=composer /usr/bin/composer /usr/bin/composer
@@ -130,7 +128,7 @@ RUN update-alternatives --set php /usr/bin/php${PHP_PACKAGE_VERSION} && \
     update-alternatives --set phpize /usr/bin/phpize${PHP_PACKAGE_VERSION}
 
 WORKDIR /tmp
-RUN --mount=type=bind,from=ghcr.io/php/pie:bin,source=/pie,target=/usr/local/bin/pie \
+RUN --mount=type=bind,from=pie,source=/pie,target=/usr/local/bin/pie \
     --mount=type=secret,id=github_token <<-EOF
     set -e
     if [ -s /run/secrets/github_token ]; then
@@ -265,9 +263,9 @@ RUN <<-EOF
     pip wheel --no-cache-dir -w /wheels/ -r /var/www/MISP/requirements.txt
 
     # Remove files we do not care for
-    find /var/www/MISP/INSTALL/* ! -name 'MYSQL.sql' -type f -exec rm {} +
-    find /var/www/MISP/INSTALL/* ! -name 'MYSQL.sql' -type d -exec rm -r {} +
-    find /var/www/MISP/INSTALL/* ! -name 'MYSQL.sql' -type l -exec rm {} +
+    find /var/www/MISP/INSTALL/* ! -name 'MYSQL.sql' ! -name 'MARIADB.sql' -type f -exec rm {} +
+    find /var/www/MISP/INSTALL/* ! -name 'MYSQL.sql' ! -name 'MARIADB.sql' -type d -exec rm -r {} +
+    find /var/www/MISP/INSTALL/* ! -name 'MYSQL.sql' ! -name 'MARIADB.sql' -type l -exec rm {} +
     # Remove most files in .git - we do not use git functionality in docker
     find /var/www/MISP/.git/* ! -name HEAD -exec rm -rf {} +
     # Remove libraries submodules
@@ -424,6 +422,11 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=60s --retries=3 \
 
 # define entrypoint
 ENTRYPOINT [ "/entrypoint.sh" ]
+
+# Ensure a writable, group-0-accessible HOME matching entrypoint.sh's
+# nss_wrapper entry (prevents HOME=/ under arbitrary OpenShift UIDs or
+# inaccessible HOME=/root in tools like libpq).
+ENV HOME=/var/www/MISP
 
 # Default runtime identity for Docker/Compose (OpenShift overrides this
 # with its own arbitrary UID regardless of what's declared here).
