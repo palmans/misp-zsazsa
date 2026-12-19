@@ -61,7 +61,7 @@ mask() {
     for s in MISP.baseurl MISP.external_baseurl MISP.live MISP.host_org_id MISP.email Security.rest_client_baseurl \
         Security.csp_enforce Security.require_password_confirmation Session.defaults Session.timeout \
         Session.cookieTimeout Session.autoRegenerate SimpleBackgroundJobs.enabled Plugin.Enrichment_services_url \
-        MISP.disable_emailing MISP.contact Security.force_https; do
+        MISP.disable_emailing MISP.contact Security.force_https Plugin.Enrichment_otx_enabled; do
         value="$(cake Admin getSetting "$s" | tr -d '\n' | grep -oE '"value": *("[^"]*"|[^,}]*)' | head -n 1)"
         printf '%s = %s\n' "$s" "${value#*: }"
     done

@@ -7,6 +7,9 @@ services:
       # minutes. Failed checks in this period do not count; the container is
       # healthy as soon as PHP-FPM listens, so later starts are not slowed down.
       start_period: 15m
+    environment:
+      # For customize_misp.sh: AlienVault OTX enrichment (deploy/settings.env).
+      - "OTX_API_KEY=${OTX_API_KEY:-}"
     volumes:
       # Run at the end of every start: force_https, PHP session hardening.
       - "../deploy/misp/customize_misp.sh:/custom/files/customize_misp.sh:ro"

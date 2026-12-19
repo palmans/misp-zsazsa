@@ -115,6 +115,7 @@ Copy `deploy/settings.env.example` to `deploy/settings.env` and set:
 | `LAN_IP_RANGE` | Addresses Docker may use on the LAN; must contain `MISP_LAN_IP` and lie outside the DHCP pool | `192.168.1.16/29` |
 | `PROXY_IP` | Address of the reverse proxy. MISP trusts its `X-Forwarded-For` header; the zsazsa containers reach `MISP_HOSTNAME` through it | `192.168.1.105` |
 | `PROXY_CERT_VALID` | `true` when the reverse proxy has a publicly trusted certificate (e.g. Let's Encrypt), `false` for self-signed/private CA | `true` |
+| `OTX_API_KEY` | Optional: API key of a free [AlienVault OTX](https://otx.alienvault.com) account. `customize_misp.sh` then enables misp-modules' OTX enrichment at every start (in an event: the enrichment icon of an attribute → *otx*). Empty leaves it as set on MISP's Server Settings page. Run `init.sh` and `docker compose up -d` in `misp-docker/` after changing it | *(empty)* |
 
 Use one `KEY=value` per line, no inline comments. Quotes are optional, also for values with spaces.
 

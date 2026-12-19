@@ -39,4 +39,17 @@ for ini in /etc/php/*/fpm/php.ini /etc/php/*/cli/php.ini; do
     set_php "$ini" session.sid_bits_per_character 5
 done
 
+# AlienVault OTX enrichment through misp-modules, when deploy/settings.env has
+# a key (OTX_API_KEY). Not fatal: MISP lists the settings of a module only when
+# misp-modules answers, and MISP starts either way.
+if [[ -n "${OTX_API_KEY:-}" ]]; then
+    if $CAKE Admin setSetting -q Plugin.Enrichment_services_enable true &&
+        $CAKE Admin setSetting -q Plugin.Enrichment_otx_apikey "$OTX_API_KEY" &&
+        $CAKE Admin setSetting -q Plugin.Enrichment_otx_enabled true; then
+        echo "customize_misp.sh | OTX enrichment enabled"
+    else
+        echo "customize_misp.sh | OTX enrichment NOT enabled: set it under Server Settings > Plugin > Enrichment"
+    fi
+fi
+
 echo "customize_misp.sh | force_https, mail signing, default distribution and PHP session hardening applied"

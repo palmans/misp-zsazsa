@@ -86,6 +86,8 @@ set_env "$MISP_ENV" DISABLE_PRINTING_PLAINTEXT_CREDENTIALS true
 set_env "$MISP_ENV" NGINX_X_FORWARDED_FOR true
 set_env "$MISP_ENV" NGINX_SET_REAL_IP_FROM "$PROXY_IP"
 set_env "$MISP_ENV" MISP_LAN_IP "$MISP_LAN_IP"
+# For customize_misp.sh (deploy/misp-docker.override.yml passes it to misp-core).
+set_env "$MISP_ENV" OTX_API_KEY "${OTX_API_KEY:-}"
 set_env "$MISP_ENV" MISP_HTTPS_PORT "$MISP_HTTPS_PORT"
 set_env "$MISP_ENV" MISP_HTTP_PORT "$MISP_HTTP_PORT"
 set_env "$MISP_ENV" LAN_NETWORK_NAME "$LAN_NETWORK_NAME"
