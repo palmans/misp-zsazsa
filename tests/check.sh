@@ -428,6 +428,8 @@ result(str(core.get("healthcheck", {}).get("start_period", "")).startswith("15m"
        "misp-core: start_period of the override (15m)", core.get("healthcheck"))
 result(core.get("environment", {}).get("BASE_URL") == f"https://{hostname}", "misp-core: BASE_URL",
        core.get("environment", {}).get("BASE_URL"))
+result("OTX_API_KEY" in core.get("environment", {}), "misp-core gets OTX_API_KEY (customize_misp.sh)",
+       sorted(core.get("environment", {})))
 
 nginx = services.get("misp-nginx", {})
 result(not nginx.get("ports"), "misp-nginx publishes no ports on the host", nginx.get("ports"))
