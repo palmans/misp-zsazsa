@@ -11,7 +11,7 @@ misp-docker a new MISP version, with its images pinned to the commit
 
 | Folder | Repository | Commit | Date | Release |
 |---|---|---|---|---|
-| `misp-docker/` | https://github.com/MISP/misp-docker | `1fb9775b76f0` | 2026-12-18 | MISP v3.0.1, modules v3.1.9, images :1fb9775 |
+| `misp-docker/` | https://github.com/MISP/misp-docker | `666eac10a727` | 2026-12-25 | MISP v3.0.2, modules v3.1.10, images :666eac1 |
 | `misp-scraper/` | https://github.com/cudeso/misp-scraper | `4919f4dc6d37` | 2026-11-30 | after v1.0.0, no release |
 | `zsazsa/` | https://github.com/zsazsa-project/zsazsa | `f005af193d5e` | 2026-12-04 | after v1.0.11, no release |
 
